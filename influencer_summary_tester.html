@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Influencer Summary — Streaming Tester</title>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<style>
+  :root { --bg:#0f1116; --panel:#181b22; --line:#2a2f3a; --fg:#e6e8ee; --muted:#9aa3b2; --accent:#4f8cff; --ok:#3fb950; --err:#f85149;
+          --t1:#3fb950; --t2:#4f8cff; --t3:#9aa3b2; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: ui-sans-serif, system-ui, "Segoe UI", Roboto, Arial, sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:12px 20px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0; font-weight:600; }
+  #reqid { font-size:12px; color:var(--muted); }
+  #status { font-size:13px; color:var(--muted); margin-left:auto; }
+  #status.live { color:var(--accent); } #status.done { color:var(--ok); } #status.err { color:var(--err); }
+  main { display:grid; grid-template-columns: 380px 1fr; height: calc(100vh - 50px); }
+  .left { border-right:1px solid var(--line); padding:16px; overflow:auto; display:flex; flex-direction:column; }
+  .right { display:flex; flex-direction:column; min-height:0; }
+  label { display:block; font-size:11px; color:var(--muted); margin:12px 0 4px; text-transform:uppercase; letter-spacing:.04em; }
+  input, textarea { width:100%; background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:13px; font-family:inherit; }
+  textarea { resize:vertical; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size:12px; line-height:1.45; }
+  .row { display:flex; gap:8px; } .row > div { flex:1; }
+  .hint { font-size:11px; color:var(--muted); margin-top:8px; line-height:1.5; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:10px 16px; font-size:14px; font-weight:600; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--muted); border:1px solid var(--line); padding:6px 12px; font-size:12px; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  #analyze { width:100%; margin-top:14px; }
+  .result { flex:1; overflow:auto; padding:24px 28px; }
+  .result.empty-state { color:var(--muted); display:flex; align-items:center; justify-content:center; }
+  .card { max-width:900px; margin:0 auto; }
+  .tierhead { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:8px; min-height:34px; }
+  .badge { display:inline-flex; align-items:center; gap:8px; border-radius:999px; padding:6px 16px; font-weight:700; font-size:15px; border:1px solid; }
+  .badge .n { font-size:12px; opacity:.7; font-weight:600; }
+  .badge.t1 { color:var(--t1); border-color:var(--t1); background:rgba(63,185,80,.08); }
+  .badge.t2 { color:var(--t2); border-color:var(--t2); background:rgba(79,140,255,.08); }
+  .badge.t3 { color:var(--t3); border-color:var(--t3); background:rgba(154,163,178,.08); }
+  .badge.pending { color:var(--muted); border-color:var(--line); background:transparent; font-weight:600; }
+  .tierdesc { font-size:12px; color:var(--muted); }
+  .section { margin-top:22px; }
+  .section > .lbl { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; margin-bottom:8px; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:4px 12px; font-size:13px; }
+  .chip.none, .chip.pending { color:var(--muted); border-style:dashed; }
+  .rationale { border-left:3px solid var(--accent); background:var(--panel); border-radius:0 8px 8px 0; padding:10px 14px; font-size:13px; line-height:1.6; color:#cdd3df; }
+  .summary { border:1px solid var(--line); border-radius:10px; background:var(--panel); padding:14px 18px; line-height:1.6; min-height:42px; }
+  .summary.streaming::after { content:"▋"; color:var(--accent); animation:blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity:0; } }
+  .summary h1,.summary h2,.summary h3 { border-bottom:1px solid var(--line); padding-bottom:4px; margin-top:18px; } .summary h2 { font-size:16px; }
+  .summary code { background:#0d1017; padding:1px 5px; border-radius:4px; }
+  .summary table { border-collapse:collapse; } .summary th,.summary td { border:1px solid var(--line); padding:4px 8px; }
+  details { margin:8px 20px; } summary.sse { cursor:pointer; color:var(--muted); font-size:12px; }
+  #log { background:#0d1017; border:1px solid var(--line); border-radius:8px; padding:10px; font-family:ui-monospace,monospace; font-size:11px; white-space:pre-wrap; max-height:200px; overflow:auto; margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Influencer Summary — Streaming Tester</h1>
+  <span id="reqid"></span>
+  <span id="status">idle</span>
+</header>
+<main>
+  <section class="left">
+    <label>Endpoint URL</label>
+    <input id="url" value="https://aiagent.binarytree.gr/aiagent/influencer/summarize/stream" />
+    <div class="row">
+      <div><label>Username</label><input id="user" value="binaryTree" /></div>
+      <div><label>Password</label><input id="pass" value="binaryTree!!292" /></div>
+    </div>
+    <label>Influencer payload (JSON)</label>
+    <textarea id="payload" rows="18"></textarea>
+    <button id="analyze">Analyze ▶</button>
+    <div class="hint">
+      <code>POST /aiagent/influencer/summarize/stream</code> — streams the Markdown
+      <code>summary</code> as SSE <code>delta</code> events, then a single
+      <code>final</code> event carries the structured KORRES brand-fit fields:
+      <b>tier 1 = KORRES</b>, <b>2 = Beauty</b>, <b>3 = Other</b>, plus
+      <code>keywords</code> and <code>rationale</code>. (The non-streaming JSON
+      endpoint is still at <code>/aiagent/influencer/summarize</code>.)
+    </div>
+    <div class="hint" id="corsHint"></div>
+  </section>
+
+  <section class="right">
+    <div class="result empty-state" id="result">Edit the payload on the left and hit <b style="margin:0 5px">Analyze ▶</b> to stream the summary.</div>
+    <details><summary class="sse">Raw SSE event log</summary><div id="log"></div></details>
+  </section>
+</main>
+
+<script>
+const SAMPLE = {
+  accounts: [
+    { profile: { bio: "Συγγραφέας ραδιοφωνατζού και μάνα♥️\nΔημιουργός των podcast \"My HERoines\" και «Το happy της μαμάς»", videos: 1802, verified: false, followers: 22549, following: 2651, display_name: "Maria Amanatidou", external_url: "https://linktr.ee/amanatidoumaria", lifetime_likes: null, last_updated_at: "2026-06-15T08:13:49.886062+03:00", platform_user_id: "2937869" },
+      platform: "instagram", username: "mariamanatidou_",
+      top_videos: [
+        { likes: 2776, views: 136919, caption: "Πως μπορούμε να είμαστε ενεργές σαν πολίτες; #myheroines #podcast", comments: 9 },
+        { likes: 3, views: 96967, caption: "First be a woman #TEDx", comments: 24 },
+        { likes: 325, views: 14745, caption: "Παγκόσμια ημέρα ποίησης στο @ianos_gr", comments: 21 }
+      ], audience_geo: [] },
+    { profile: { bio: null, videos: 0, verified: false, followers: 0, following: 0, display_name: null, external_url: null, lifetime_likes: 0, last_updated_at: "2026-06-15T08:13:49.886062+03:00", platform_user_id: null },
+      platform: "tiktok", username: "amanatidoumaria",
+      top_videos: [
+        { likes: 8148, views: 210416, caption: "Γιατί πίνουν οι γυναίκες; #podcast #myheroines", comments: 129 },
+        { likes: 2015, views: 116758, caption: "#myheroines #podcast #transgender", comments: 44 }
+      ], audience_geo: [] }
+  ],
+  influencer: { name: "Μαρία Αμανατίδου", email: "chinoisemaria@gmail.com", status: "Pending", location: "thessaloniki", request_id: 1994 },
+  orders_and_gifts: []
+};
+
+const TIERS = {
+  1: { label: "KORRES", cls: "t1", desc: "Direct KORRES brand fit — beauty/skincare aligned with KORRES products." },
+  2: { label: "Beauty", cls: "t2", desc: "General beauty / skincare relevance, not KORRES-specific." },
+  3: { label: "Other",  cls: "t3", desc: "Broad or other category — limited brand fit." }
+};
+
+const $ = (id) => document.getElementById(id);
+$("payload").value = JSON.stringify(SAMPLE, null, 2);
+if (location.protocol === "file:") $("corsHint").innerHTML = "⚠ Opened via <code>file://</code> — the browser will likely block this with CORS. Serve it (e.g. Live Server on localhost) from an allowed origin, or use curl.";
+
+function setStatus(t, c) { const s=$("status"); s.textContent=t; s.className=c||""; }
+function logLine(t) { const l=$("log"); l.textContent += t+"\n"; l.scrollTop=l.scrollHeight; }
+function renderMd(md) { return window.marked ? marked.parse(md) : md.replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
+function esc(s) { return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function showReqId(id) { $("reqid").textContent = id != null ? ("request_id: " + id) : ""; }
+
+// Build the result skeleton: pending tier/keywords + a live-streaming summary box.
+function renderSkeleton() {
+  const r = $("result"); r.className = "result";
+  r.innerHTML =
+    '<div class="card">'
+    + '<div class="tierhead"><span class="badge pending" id="badge">analyzing…</span><span class="tierdesc" id="tierdesc"></span></div>'
+    + '<div class="section"><div class="lbl">Keywords</div><div class="chips" id="chips"><span class="chip pending">pending…</span></div></div>'
+    + '<div class="section" id="ratsec" style="display:none"><div class="lbl">Rationale</div><div class="rationale" id="rationale"></div></div>'
+    + '<div class="section"><div class="lbl">Evaluation summary</div><div class="summary streaming" id="summary"></div></div>'
+    + '</div>';
+}
+
+function updateSummary(md) {
+  const s = $("summary"); if (s) s.innerHTML = renderMd(md || "");
+  const r = $("result"); r.scrollTop = r.scrollHeight;
+}
+
+// Fill in the structured fields once the `final` event arrives.
+function renderFinal(d) {
+  const tierNum = TIERS[d.tier] ? d.tier : 3;
+  const t = TIERS[tierNum];
+  const badge = $("badge");
+  if (badge) { badge.className = "badge " + t.cls; badge.innerHTML = '<span class="n">TIER ' + esc(d.tier) + '</span> ' + esc(d.tier_label || t.label); }
+  const td = $("tierdesc"); if (td) td.textContent = t.desc;
+
+  const kws = Array.isArray(d.keywords) ? d.keywords : [];
+  const chips = $("chips");
+  if (chips) chips.innerHTML = kws.length ? kws.map(k => '<span class="chip">' + esc(k) + '</span>').join("") : '<span class="chip none">no keywords</span>';
+
+  if (d.rationale) { $("ratsec").style.display = ""; $("rationale").textContent = d.rationale; }
+
+  const s = $("summary");
+  if (s) { s.classList.remove("streaming"); s.innerHTML = d.summary ? renderMd(d.summary) : '<span style="color:var(--muted)">No summary returned.</span>'; }
+}
+
+function parseFrame(frame) {
+  let data = "";
+  for (const line of frame.split("\n")) {
+    if (line.startsWith(":")) { logLine(line); continue; }
+    if (line.startsWith("data:")) data += line.slice(5).trim();
+  }
+  if (!data) return null;
+  logLine(data.slice(0, 200));
+  try { return JSON.parse(data); } catch { return null; }
+}
+
+async function analyze() {
+  const url = $("url").value.trim();
+  const auth = "Basic " + btoa($("user").value + ":" + $("pass").value);
+
+  let body;
+  try { body = JSON.parse($("payload").value); }
+  catch (e) { setStatus("invalid JSON: " + e.message, "err"); return; }
+
+  const payloadReqId = (body.influencer && body.influencer.request_id != null) ? body.influencer.request_id : null;
+  showReqId(payloadReqId);
+
+  $("analyze").disabled = true;
+  $("log").textContent = "";
+  setStatus("connecting…", "live");
+  renderSkeleton();
+
+  let full = "";
+  try {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Authorization": auth, "Content-Type": "application/json", "Accept": "text/event-stream" },
+      body: JSON.stringify(body)
+    });
+    if (!resp.ok) {
+      const text = await resp.text();
+      setStatus("HTTP " + resp.status, "err");
+      const s = $("summary"); if (s) { s.classList.remove("streaming"); s.innerHTML = renderMd("**HTTP " + resp.status + "**\n\n```\n" + text + "\n```"); }
+      return;
+    }
+    setStatus("streaming…", "live");
+    const reader = resp.body.getReader(); const dec = new TextDecoder("utf-8"); let buf = "";
+    while (true) {
+      const { done, value } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) !== -1) {
+        const frame = buf.slice(0, i); buf = buf.slice(i + 2);
+        const ev = parseFrame(frame); if (!ev) continue;
+        if (ev.type === "delta") { full += ev.content || ""; updateSummary(full); }
+        else if (ev.type === "stage") { setStatus("stage: " + (ev.name || ""), "live"); }
+        else if (ev.type === "final") { if (ev.request_id != null) showReqId(ev.request_id); renderFinal(ev); }
+        else if (ev.type === "error") { setStatus("stream error", "err"); const s=$("summary"); if(s){s.classList.remove("streaming"); s.innerHTML = renderMd("**Stream error:** " + (ev.message || "unknown")); } }
+      }
+    }
+    setStatus("done", "done");
+  } catch (e) {
+    setStatus("error: " + e.message, "err");
+    const s = $("summary"); if (s) { s.classList.remove("streaming"); s.innerHTML = renderMd("**Request failed:** " + e.message + "\n\nLikely a CORS block (see the note on the left) or the endpoint isn't reachable."); }
+  } finally {
+    $("analyze").disabled = false;
+  }
+}
+
+$("analyze").addEventListener("click", analyze);
+$("payload").addEventListener("input", () => {
+  try { const p = JSON.parse($("payload").value); showReqId(p.influencer && p.influencer.request_id != null ? p.influencer.request_id : null); }
+  catch { /* leave as-is while JSON is mid-edit */ }
+});
+try { showReqId(SAMPLE.influencer.request_id); } catch {}
+</script>
+</body>
+</html>

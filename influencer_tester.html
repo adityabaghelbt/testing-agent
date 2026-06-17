@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Influencer Evaluation — SSE Tester</title>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<style>
+  :root { --bg:#0f1116; --panel:#181b22; --line:#2a2f3a; --fg:#e6e8ee; --muted:#9aa3b2; --accent:#4f8cff; --ok:#3fb950; --err:#f85149; --user:#1f2b45; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: ui-sans-serif, system-ui, "Segoe UI", Roboto, Arial, sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:12px 20px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0; font-weight:600; }
+  #status { font-size:13px; color:var(--muted); margin-left:auto; }
+  #status.live { color:var(--accent); } #status.done { color:var(--ok); } #status.err { color:var(--err); }
+  main { display:grid; grid-template-columns: 360px 1fr; height: calc(100vh - 50px); }
+  .left { border-right:1px solid var(--line); padding:16px; overflow:auto; }
+  .right { display:flex; flex-direction:column; min-height:0; }
+  label { display:block; font-size:11px; color:var(--muted); margin:12px 0 4px; text-transform:uppercase; letter-spacing:.04em; }
+  input, textarea { width:100%; background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:13px; font-family:inherit; }
+  textarea { resize:vertical; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size:12px; line-height:1.45; }
+  .row { display:flex; gap:8px; } .row > div { flex:1; }
+  .hint { font-size:11px; color:var(--muted); margin-top:6px; line-height:1.5; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:10px 16px; font-size:14px; font-weight:600; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--muted); border:1px solid var(--line); padding:6px 12px; font-size:12px; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .convo { flex:1; overflow:auto; padding:20px 28px; }
+  .turn { margin-bottom:18px; max-width:880px; }
+  .turn .who { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; margin-bottom:5px; }
+  .bubble { border:1px solid var(--line); border-radius:10px; padding:12px 16px; line-height:1.6; }
+  .turn.user .bubble { background:var(--user); white-space:pre-wrap; }
+  .turn.assistant .bubble { background:var(--panel); }
+  .bubble h1,.bubble h2,.bubble h3 { border-bottom:1px solid var(--line); padding-bottom:4px; margin-top:18px; } .bubble h2 { font-size:16px; }
+  .bubble code { background:#0d1017; padding:1px 5px; border-radius:4px; }
+  .bubble table { border-collapse:collapse; } .bubble th,.bubble td { border:1px solid var(--line); padding:4px 8px; }
+  .composer { border-top:1px solid var(--line); padding:12px 20px; display:flex; gap:10px; align-items:flex-end; }
+  .composer .q { flex:1; }
+  .empty { color:var(--muted); padding:40px 28px; }
+  details { margin:8px 20px; } summary { cursor:pointer; color:var(--muted); font-size:12px; }
+  #log { background:#0d1017; border:1px solid var(--line); border-radius:8px; padding:10px; font-family:ui-monospace,monospace; font-size:11px; white-space:pre-wrap; max-height:200px; overflow:auto; margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Influencer Evaluation — SSE Tester</h1>
+  <span id="reqid" style="font-size:12px;color:var(--muted)"></span>
+  <button class="ghost" id="reset">↺ New conversation</button>
+  <span id="status">idle</span>
+</header>
+<main>
+  <section class="left">
+    <label>Endpoint URL</label>
+    <input id="url" value="https://aiagent.binarytree.gr/aiagent/influencer/evaluate/stream" />
+    <div class="row">
+      <div><label>Username</label><input id="user" value="binaryTree" /></div>
+      <div><label>Password</label><input id="pass" value="binaryTree!!292" /></div>
+    </div>
+    <label>First-turn payload (JSON)</label>
+    <textarea id="payload" rows="18"></textarea>
+    <div class="hint">
+      The conversation is keyed by <code>influencer.request_id</code>. The <b>first</b> Send posts this full payload;
+      <b>follow-ups</b> send only <code>{ influencer: { request_id }, query }</code> — the server reloads the stored
+      data + prior turns. <b>New conversation</b> clears this view only; the server still keeps the history for that
+      <code>request_id</code> (change it here to start a truly fresh thread).
+    </div>
+    <div class="hint" id="corsHint"></div>
+  </section>
+
+  <section class="right">
+    <div class="convo" id="convo"><div class="empty" id="empty">Type a question below (or leave it blank) and hit Send for the initial evaluation. Then ask follow-ups.</div></div>
+    <details><summary>Raw SSE event log</summary><div id="log"></div></details>
+    <div class="composer">
+      <div class="q">
+        <input id="query" placeholder="Leave blank for the full summary on the first turn, or ask a follow-up…" />
+      </div>
+      <button id="send">Send ▶</button>
+    </div>
+  </section>
+</main>
+
+<script>
+const SAMPLE = {
+  accounts: [
+    { profile: { bio: "Συγγραφέας ραδιοφωνατζού και μάνα♥️\nΔημιουργός των podcast \"My HERoines\" και «Το happy της μαμάς»", videos: 1802, verified: false, followers: 22549, following: 2651, display_name: "Maria Amanatidou", external_url: "https://linktr.ee/amanatidoumaria", lifetime_likes: null, last_updated_at: "2026-06-15T08:13:49.886062+03:00", platform_user_id: "2937869" },
+      platform: "instagram", username: "mariamanatidou_",
+      top_videos: [
+        { likes: 2776, views: 136919, caption: "Πως μπορούμε να είμαστε ενεργές σαν πολίτες; #myheroines #podcast", comments: 9 },
+        { likes: 3, views: 96967, caption: "First be a woman #TEDx", comments: 24 },
+        { likes: 325, views: 14745, caption: "Παγκόσμια ημέρα ποίησης στο @ianos_gr", comments: 21 }
+      ], audience_geo: [] },
+    { profile: { bio: null, videos: 0, verified: false, followers: 0, following: 0, display_name: null, external_url: null, lifetime_likes: 0, last_updated_at: "2026-06-15T08:13:49.886062+03:00", platform_user_id: null },
+      platform: "tiktok", username: "amanatidoumaria",
+      top_videos: [
+        { likes: 8148, views: 210416, caption: "Γιατί πίνουν οι γυναίκες; #podcast #myheroines", comments: 129 },
+        { likes: 2015, views: 116758, caption: "#myheroines #podcast #transgender", comments: 44 }
+      ], audience_geo: [] }
+  ],
+  influencer: { name: "Μαρία Αμανατίδου", email: "chinoisemaria@gmail.com", status: "Pending", location: "thessaloniki", request_id: 1994 },
+  orders_and_gifts: []
+};
+
+const $ = (id) => document.getElementById(id);
+$("payload").value = JSON.stringify(SAMPLE, null, 2);
+if (location.protocol === "file:") $("corsHint").innerHTML = "⚠ Opened via <code>file://</code> — the browser will likely block this with CORS. Serve it (e.g. Live Server) from an allowed origin, or use curl.";
+
+let started = false;
+let requestId = null;
+
+function setStatus(t, c) { const s=$("status"); s.textContent=t; s.className=c||""; }
+function logLine(t) { const l=$("log"); l.textContent += t+"\n"; l.scrollTop=l.scrollHeight; }
+function renderMd(md) { return window.marked ? marked.parse(md) : md.replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
+function scrollConvo() { const c=$("convo"); c.scrollTop=c.scrollHeight; }
+function showReqId() { $("reqid").textContent = requestId != null ? ("request_id: " + requestId) : ""; }
+function currentPayloadReqId() {
+  try { const p = JSON.parse($("payload").value); return (p.influencer && p.influencer.request_id != null) ? p.influencer.request_id : null; }
+  catch { return null; }
+}
+function setPayloadReqId(id) {
+  try { const p = JSON.parse($("payload").value); p.influencer = p.influencer || {}; p.influencer.request_id = id; $("payload").value = JSON.stringify(p, null, 2); return true; }
+  catch { return false; }
+}
+
+function addTurn(role, text) {
+  const e = $("empty"); if (e) e.remove();
+  const wrap = document.createElement("div"); wrap.className = "turn " + role;
+  const who = document.createElement("div"); who.className = "who"; who.textContent = role === "user" ? "Evaluator" : "Assistant";
+  const bubble = document.createElement("div"); bubble.className = "bubble";
+  if (role === "user") bubble.textContent = text; else bubble.innerHTML = renderMd(text || "…");
+  wrap.appendChild(who); wrap.appendChild(bubble); $("convo").appendChild(wrap); scrollConvo();
+  return bubble;
+}
+
+function parseFrame(frame) {
+  let data = "";
+  for (const line of frame.split("\n")) {
+    if (line.startsWith(":")) { logLine(line); continue; }
+    if (line.startsWith("data:")) data += line.slice(5).trim();
+  }
+  if (!data) return null;
+  logLine(data.slice(0, 160));
+  try { return JSON.parse(data); } catch { return null; }
+}
+
+function reset() {
+  started = false;
+  // Mint a fresh request_id so this is a genuinely new server-side thread,
+  // write it into the payload, and show it.
+  const newId = Math.floor(100000 + Math.random() * 900000);
+  setPayloadReqId(newId);
+  requestId = newId;
+  showReqId();
+  $("convo").innerHTML = '<div class="empty" id="empty">New conversation (request_id ' + newId + '). Send for the initial evaluation, then ask follow-ups.</div>';
+  $("log").textContent = ""; setStatus("idle");
+}
+
+async function send() {
+  const url = $("url").value.trim();
+  const auth = "Basic " + btoa($("user").value + ":" + $("pass").value);
+  const q = $("query").value.trim();
+
+  let body;
+  if (!started) {
+    try { body = JSON.parse($("payload").value); }
+    catch (e) { setStatus("invalid JSON: " + e.message, "err"); return; }
+    requestId = (body.influencer && body.influencer.request_id != null) ? body.influencer.request_id : null;
+    if (q) body.query = q; else delete body.query;
+  } else {
+    if (!q) { setStatus("type a follow-up question", "err"); return; }
+    if (requestId == null) { setStatus("no request_id in the payload — can't thread follow-ups", "err"); return; }
+    body = { influencer: { request_id: requestId }, query: q };
+  }
+  showReqId();
+
+  addTurn("user", started ? q : (q || "(initial evaluation)"));
+  const asst = addTurn("assistant", "");
+  $("query").value = "";
+  $("send").disabled = true;
+  setStatus("connecting…", "live");
+
+  let full = "";
+  try {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Authorization": auth, "Content-Type": "application/json", "Accept": "text/event-stream" },
+      body: JSON.stringify(body)
+    });
+    if (!resp.ok) {
+      const t = await resp.text();
+      setStatus("HTTP " + resp.status, "err");
+      asst.innerHTML = renderMd("**HTTP " + resp.status + "**\n\n```\n" + t + "\n```");
+      return;
+    }
+    setStatus("streaming…", "live");
+    const reader = resp.body.getReader(); const dec = new TextDecoder("utf-8"); let buf = "";
+    while (true) {
+      const { done, value } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) !== -1) {
+        const frame = buf.slice(0, i); buf = buf.slice(i + 2);
+        const ev = parseFrame(frame); if (!ev) continue;
+        if (ev.type === "delta") { full += ev.content || ""; asst.innerHTML = renderMd(full); scrollConvo(); }
+        else if (ev.type === "final") { full = ev.content || full; asst.innerHTML = renderMd(full); if (ev.request_id != null) requestId = ev.request_id; }
+        else if (ev.type === "error") { setStatus("stream error", "err"); asst.innerHTML = renderMd("**Stream error:** " + (ev.message || "unknown")); }
+        else if (ev.type === "stage") { setStatus("stage: " + (ev.name || ""), "live"); }
+      }
+    }
+    started = true; showReqId();
+    setStatus("done — request_id " + (requestId ?? "—"), "done");
+  } catch (e) {
+    setStatus("error: " + e.message, "err");
+    asst.innerHTML = renderMd("**Request failed:** " + e.message + "\n\nLikely a CORS block (see the note) or the endpoint isn't reachable.");
+  } finally {
+    $("send").disabled = false; $("query").focus();
+  }
+}
+
+$("send").addEventListener("click", send);
+$("reset").addEventListener("click", reset);
+$("query").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); send(); } });
+// Keep the header request_id in sync while editing the payload (pre-first-send).
+$("payload").addEventListener("input", () => { if (!started) { requestId = currentPayloadReqId(); showReqId(); } });
+// Reflect the starting request_id from the sample payload on load.
+requestId = currentPayloadReqId();
+showReqId();
+</script>
+</body>
+</html>
